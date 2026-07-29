@@ -187,6 +187,10 @@ void ExternalRpmCommandAdapter::sendStatusResponse(int32_t id,
         ? static_cast<int32_t>(leaseDeadlineMs_ - millis()) : 0;
     response["leaseRemainingMs"] = remaining > 0 ? remaining : 0;
     response["statusValid"] = status_.statusValid;
+    response["statusword"] = status_.statusword;
+    response["statusFromCache"] = status_.statusFromCache;
+    response["statusAgeMs"] = status_.statusAgeMs;
+    response["refreshFailures"] = status_.consecutiveRefreshFailures;
     response["ready"] = status_.ready;
     response["reason"] = status_.reason;
     response["operationEnabled"] = status_.operationEnabled;

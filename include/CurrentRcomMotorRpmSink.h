@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <CANOpenSDO.h>
 #include <FestoDrive.h>
 #include <structs.h>
 
@@ -8,7 +9,10 @@
 
 class CurrentRcomMotorRpmSink final : public IMotorRpmSink {
 public:
-    CurrentRcomMotorRpmSink(FestoDrive& drive, DriveStatus* state);
+    CurrentRcomMotorRpmSink(FestoDrive& drive,
+                            CANOpenSDO& sdo,
+                            DriveStatus* state,
+                            uint8_t nodeId);
 
     bool setConfig(const MotorRpmSinkConfig& config) override;
     MotorRpmSinkConfig config() const override { return config_; }
@@ -19,12 +23,20 @@ public:
 
 private:
     bool refreshIfNeeded(MotorRpmStatus& status, bool force);
-    void fillStatus(MotorRpmStatus& status, bool refreshOkay);
-    bool commandDriveUnits(int32_t driveUnits, float rpm,
+    bool refreshEssentialStatus();
+    bool readStatuswordWithRetry(uint16_t& value);
+    bool readModeWithRetry(int8_t& value);
+    void evaluateReadiness(MotorRpmStatus& status);
+    bool commandDriveUnits(int32_t driveUnits,
+                           float rpm,
                            MotorRpmStatus& status);
+    static void setReason(MotorRpmStatus& status, const char* reason);
 
     FestoDrive& drive_;
+    CANOpenSDO& sdo_;
     DriveStatus* state_ = nullptr;
+    uint8_t nodeId_ = 1;
+
     MotorRpmSinkConfig config_{};
     MotorRpmStatus cached_{};
 };

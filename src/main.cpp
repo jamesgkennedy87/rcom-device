@@ -42,7 +42,7 @@ CommandManager commandManager(
 // Add a second, narrow UART command surface for external RPM only.
 HardwareSerial bridgeUart(1);
 SerialManager bridgeSerial(bridgeUart, BRIDGE_UART_BAUD);
-CurrentRcomMotorRpmSink motorRpmSink(festoDrive, &driveStatus);
+CurrentRcomMotorRpmSink motorRpmSink(festoDrive, sdo, &driveStatus, NODE_ID);
 ExternalRpmCommandAdapter externalRpmAdapter(
     bridgeSerial,
     motorRpmSink
@@ -57,7 +57,7 @@ static void sendBootEvent(bool canReady) {
     event["canReady"] = canReady;
     event["nodeId"] = NODE_ID;
     event["architecture"] =
-        "clean_conor_baseline_plus_external_rpm_uart_v21";
+        "clean_conor_baseline_plus_external_rpm_uart_v21_1";
     event["motorApiOwner"] = "conor_usb_stack";
     event["opticalRole"] = "external_rpm_only";
     event["bridgeUartBaud"] = BRIDGE_UART_BAUD;
@@ -85,7 +85,8 @@ void setup() {
     config.requireOperationEnabled = true;
     config.requireMode3 = true;
     config.requireHomed = false;
-    config.statusRefreshPeriodMs = 200;
+    config.statusRefreshPeriodMs = 250;
+    config.statusMaxAgeMs = 750;
     motorRpmSink.setConfig(config);
 
     const bool canReady = can.begin();

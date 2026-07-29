@@ -9,7 +9,7 @@ bool CANOpenSDO::waitForSdoResponse(uint8_t nodeId, twai_message_t& out, uint32_
     while ((millis() - start) < timeoutMs) {
         twai_message_t msg;
 
-        if (can.receive(msg, 5)) {
+        if (!can.receive(msg, 5)) {
             continue;
         }
 
@@ -48,7 +48,7 @@ bool CANOpenSDO::downloadExpedited(uint8_t nodeId, uint16_t index, uint8_t sub, 
         frame[4+i] = data[i];
     }
 
-    if (!can.send(COB_SDO_TX, frame, 8)) return false;
+    if (!can.send(0x600 + nodeId, frame, 8)) return false;
 
     twai_message_t resp;
     if (!waitForSdoResponse(nodeId, resp)) return false;
