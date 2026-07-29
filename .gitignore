@@ -1,0 +1,4 @@
+
+# Local PlatformIO and installer output
+.pio/
+external_rpm_clean_v21_backup_*/

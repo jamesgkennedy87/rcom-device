@@ -2,7 +2,6 @@
 #include <ArduinoJson.h>
 
 #include <structs.h>
-
 #include <CANInterface.h>
 #include <CANOpenNMT.h>
 #include <CANOpenHeartbeat.h>
@@ -12,14 +11,16 @@
 #include <SerialManager.h>
 #include <CommandManager.h>
 
-static constexpr uint32_t SERIAL_BAUD = 115200;
-static constexpr uint32_t SERIAL_WAIT_TIMEOUT_MS = 0; // 0 = wait forever for the web app/host.
+#include "IMotorRpmSink.h"
+#include "CurrentRcomMotorRpmSink.h"
+#include "ExternalRpmCommandAdapter.h"
+
+static constexpr uint32_t USB_SERIAL_BAUD = 115200;
+static constexpr uint32_t BRIDGE_UART_BAUD = 921600;
+static constexpr int BRIDGE_UART_RX_PIN = 18;
+static constexpr int BRIDGE_UART_TX_PIN = 17;
 
 DriveStatus driveStatus = {};
-HomingConfig homingConfig = {23, 0, 100, 10, 1000, 10000};
-VelocityConfig velocityConfig = {0, 32768, 10000, 10000, 14100};
-PositionConfig positionConfig = {1000, 0, 10000, 10000, 0};
-
 
 CANInterface can;
 CANOpenNMT nmt(can);
@@ -27,41 +28,75 @@ CANOpenHeartbeat heartbeat(can);
 CANOpenSDO sdo(can);
 CiA402Drive drive(sdo, &driveStatus);
 FestoDrive festoDrive(drive, sdo, nmt, heartbeat, &driveStatus);
-SerialManager serialManager(Serial, SERIAL_BAUD);
-CommandManager commandManager(serialManager, festoDrive, sdo, &driveStatus, NODE_ID);
 
-static void waitForSerialConnection() {
-  const uint32_t start = millis();
+// Preserve Conor's original USB serial command surface.
+SerialManager serialManager(Serial, USB_SERIAL_BAUD);
+CommandManager commandManager(
+    serialManager,
+    festoDrive,
+    sdo,
+    &driveStatus,
+    NODE_ID
+);
 
-  while (!Serial) {
-    delay(10);
+// Add a second, narrow UART command surface for external RPM only.
+HardwareSerial bridgeUart(1);
+SerialManager bridgeSerial(bridgeUart, BRIDGE_UART_BAUD);
+CurrentRcomMotorRpmSink motorRpmSink(festoDrive, &driveStatus);
+ExternalRpmCommandAdapter externalRpmAdapter(
+    bridgeSerial,
+    motorRpmSink
+);
 
-    if (SERIAL_WAIT_TIMEOUT_MS > 0 && millis() - start >= SERIAL_WAIT_TIMEOUT_MS) {
-      break;
-    }
-  }
-}
-
-static void sendBootEvent(const char* state, bool canReady) {
-  StaticJsonDocument<192> event;
-  event["id"] = -1;
-  event["ok"] = true;
-  event["type"] = "boot";
-  event["state"] = state;
-  event["canReady"] = canReady;
-  event["nodeId"] = NODE_ID;
-  serialManager.sendJson(event);
+static void sendBootEvent(bool canReady) {
+    StaticJsonDocument<384> event;
+    event["id"] = -1;
+    event["ok"] = true;
+    event["type"] = "boot";
+    event["state"] = "ready";
+    event["canReady"] = canReady;
+    event["nodeId"] = NODE_ID;
+    event["architecture"] =
+        "clean_conor_baseline_plus_external_rpm_uart_v21";
+    event["motorApiOwner"] = "conor_usb_stack";
+    event["opticalRole"] = "external_rpm_only";
+    event["bridgeUartBaud"] = BRIDGE_UART_BAUD;
+    event["bridgeRxPin"] = BRIDGE_UART_RX_PIN;
+    event["bridgeTxPin"] = BRIDGE_UART_TX_PIN;
+    serialManager.sendJson(event);
 }
 
 void setup() {
-  serialManager.begin();
-  waitForSerialConnection();
+    // Do not block waiting for a USB host. The gateway UART must operate
+    // headlessly after power-up.
+    serialManager.begin();
 
-  const bool canReady = can.begin();
-  sendBootEvent("ready", canReady);
+    bridgeUart.setRxBufferSize(4096);
+    bridgeUart.begin(
+        BRIDGE_UART_BAUD,
+        SERIAL_8N1,
+        BRIDGE_UART_RX_PIN,
+        BRIDGE_UART_TX_PIN
+    );
+
+    MotorRpmSinkConfig config = motorRpmSink.config();
+    config.unitsPerRpm = 100.0f;
+    config.maxAbsRpm = 1600.0f;
+    config.requireOperationEnabled = true;
+    config.requireMode3 = true;
+    config.requireHomed = false;
+    config.statusRefreshPeriodMs = 200;
+    motorRpmSink.setConfig(config);
+
+    const bool canReady = can.begin();
+    sendBootEvent(canReady);
 }
 
 void loop() {
-  commandManager.poll();
-  delay(1);
+    // Both surfaces run in one Arduino task, keeping all CAN/SDO access
+    // serialized. The UART adapter can only set a velocity target or zero.
+    commandManager.poll();
+    externalRpmAdapter.poll();
+    externalRpmAdapter.tick();
+    delay(1);
 }
